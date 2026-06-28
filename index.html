@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fun Portal Login</title>
+    <!-- FontAwesome for eye and lock icons -->
+    <link rel="stylesheet" href="https://cloudflare.com">
+    <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Piano Roll Login</title>
+    <!-- 1. OFFICIAL GOOGLE RECAPTCHA API -->
+    <script src="https://www.recaptcha.net/recaptcha/api.js" async defer></script>
+    <style>
+        :root {
+            --bg-gradient: linear-gradient(135deg, #ff9a9e 0%, #fecfef 99%, #fecfef 100%);
+            --modal-bg: #ffffff;
+            --primary-color: #6c5ce7;
+            --secondary-color: #fd79a8;
+            --success-color: #00b894;
+            --error-color: #d63031;
+            --text-color: #2d3436;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Comic Sans MS', 'Chalkboard SE', 'Segoe UI', sans-serif;
+        }
+
+        body {
+            background: var(--bg-gradient);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+        }
+
+        .modal-container {
+            background: var(--modal-bg);
+            border-radius: 24px;
+            padding: 30px;
+            width: 100%;
+            max-width: 440px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.15);
+            border: 4px solid var(--primary-color);
+            position: relative;
+            text-align: center;
+        }
+
+        .modal-container.shake {
+            animation: shake 0.4s ease-in-out;
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-10px); }
+            40%, 80% { transform: translateX(10px); }
+        }
+
+        h2 {
+            color: var(--primary-color);
+            margin-bottom: 20px;
+            font-size: 28px;
+            text-shadow: 2px 2px #ffeaa7;
+        }
+
+        .tabs {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 25px;
+            background: #f1f2f6;
+            padding: 5px;
+            border-radius: 50px;
+        }
+
+        .tab-btn {
+            flex: 1;
+            padding: 10px 5px;
+            border: none;
+            background: transparent;
+            font-weight: bold;
+            color: #747d8c;
+            cursor: pointer;
+            border-radius: 50px;
+            font-size: 14px;
+        }
+
+        .tab-btn.active {
+            background: var(--primary-color);
+            color: white;
+        }
+
+        .form-group {
+            display: none;
+            margin-bottom: 20px;
+            text-align: left;
+        }
+
+        .form-group.active {
+            display: block;
+        }
+
+        .gov-logo {
+            max-width: 120px;
+            height: auto;
+            display: block;
+            margin: 0 auto 15px auto;
+            border-radius: 12px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: bold;
+        }
+
+        .input-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+
+        input {
+            width: 100%;
+            padding: 14px 45px 14px 16px;
+            border: 3px solid #dfe4ea;
+            border-radius: 12px;
+            font-size: 16px;
+            outline: none;
+        }
+
+        /* Pure CSS Eye Toggle styling */
+        .eye-toggle {
+            position: absolute;
+            right: 15px;
+            cursor: pointer;
+            width: 22px;
+            height: 22px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .message {
+            margin-top: 15px;
+            font-weight: bold;
+            min-height: 24px;
+        }
+
+        .error-msg { color: var(--error-color); }
+        .success-msg { color: var(--success-color); }
+
+        /* Lockout overlay structure */
+        .lockout-overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+        }
+
+        .btn {
+            width: 100%;
+            padding: 14px;
+            border: none;
+            border-radius: 12px;
+            font-size: 18px;
+            font-weight: bold;
+            color: white;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+
+        .btn-submit {
+            background: var(--secondary-color);
+            box-shadow: 0 6px #b33939;
+        }
+
+        /* reCAPTCHA target wrapper styling */
+        .captcha-wrapper {
+            display: none;
+            justify-content: center;
+            margin: 20px 0;
+        }
+
+        .nav-container {
+            display: none;
+        }
+
+        .btn-nav { background: var(--primary-color); }
+        .btn-lessons { background: #00bec4; }
+    </style>
+</head>
+
+<body>
+
+    <div class="modal-container">
+        <!-- Lockout Screen Layer -->
+        <div class="lockout-overlay" id="lockoutOverlay">
+            <h3 style="color: var(--error-color); font-size: 24px;">🚫 Access Denied!</h3>
+            <p style="margin-top: 10px; font-weight: bold;">Locked out! Retry in <span id="countdown">30</span> seconds.</p>
+        </div>
+
+        <!-- MAIN LOGIN WORKSPACE -->
+        <div id="loginScreen">
+            <h2>✨ Secret Portal ✨</h2>
+            
+            <div class="tabs">
+                <button class="tab-btn active" onclick="switchTab('guest')">Guest</button>
+                <button class="tab-btn" onclick="switchTab('dev')">Dev</button>
+                <button class="tab-btn" onclick="switchTab('gov')">Government</button>
+            </div>
+
+            <!-- Guest Input View -->
+            <div id="guestGroup" class="form-group active">
+                <label for="guestPass">Guest Password</label>
+                <div class="input-wrapper">
+                    <input type="password" id="guestPass" placeholder="Enter guest password...">
+                    <span class="eye-toggle" onclick="togglePassword('guestPass')">👁️</span>
+                </div>
+            </div>
+
+            <!-- Dev Input View -->
+            <div id="devGroup" class="form-group">
+                <label for="devPass">Developer Key</label>
+                <div class="input-wrapper">
+                    <input type="password" id="devPass" placeholder="Enter dev password...">
+                    <span class="eye-toggle" onclick="togglePassword('devPass')">👁️</span>
+                </div>
+            </div>
+
+            <!-- Government Input View -->
+            <div id="govGroup" class="form-group">
+                <img src="images/ga-logo.jpg" alt="Government Logo" class="gov-logo" onerror="this.src='https://placehold.co'">
+                <label for="govPass">Clearance Password</label>
+                <div class="input-wrapper">
+                    <input type="password" id="govPass" placeholder="Enter government password...">
+                    <span class="eye-toggle" onclick="togglePassword('govPass')">👁️</span>
+                </div>
+            </div>
+
+            <button class="btn btn-submit" id="submitBtn" onclick="validatePassword()">Unlock Login 🔓</button>
+            
+            <!-- REAL GOOGLE RECAPTCHA WIDGET CONTAINER -->
+            <div class="captcha-wrapper" id="captchaBox">
+                <div class="g-recaptcha" 
+                     data-sitekey="6Lc5bDctAAAAAD9bh-PkwJxW6RLytiI9HQWr70JB" 
+                     data-callback="onCaptchaSuccess"></div>
+            </div>
+
+            <div class="message" id="msg"></div>
+        </div>
+
+        <!-- RE-ROUTING LINK BUTTONS -->
+        <div id="successScreen" class="nav-container">
+            <h2>🎉 Access Granted! 🎉</h2>
+            <p style="margin-bottom: 15px;">Pick your destination portal below:</p>
+            
+            <!-- Direct anchor links rerouting to your pages -->
+            <a href="music.html"><button class="btn btn-nav">🎵 Go to Music (music.html)</button></a>
+            <a href="lessons.html"><button class="btn btn-lessons">📚 Go to Lessons (lessons.html)</button></a>
+        </div>
+    </div>
+
+        <script>
+        // Password Mapping configuration
+        const keys = {
+            guest: "GuestLogin116",
+            dev: "HarveyDevsPolymath11",
+            gov: "GovernmentOfAcademics11"
+        };
+
+        let currentRole = 'guest';
+        let attemptCount = 0;
+        let lockoutMultiplier = 1; // Escalates lockout penalty scaling
+        let isPasswordPassed = false;
+
+        // Tab selection logic
+        function switchTab(role) {
+            if (isPasswordPassed) return;
+            currentRole = role;
+            
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+            document.querySelectorAll('.form-group').forEach(group => group.classList.remove('active'));
+            
+            event.target.classList.add('active');
+            document.getElementById(`${role}Group`).classList.add('active');
+            clearMessage();
+        }
+
+        // Live Eye Toggle Handler (Swaps types & visuals)
+        function togglePassword(inputId) {
+            const input = document.getElementById(inputId);
+            const toggleBtn = event.target;
+            
+            if (input.type === "password") {
+                input.type = "text";
+                toggleBtn.innerText = "🙈";
+            } else {
+                input.type = "password";
+                toggleBtn.innerText = "👁️";
+            }
+        }
+
+        // Password matching & Modal shake handler
+        function validatePassword() {
+            const activeInput = document.getElementById(`${currentRole}Pass`);
+            const feedbackMsg = document.getElementById('msg');
+            const modal = document.querySelector('.modal-container');
+            
+            if (activeInput.value === keys[currentRole]) {
+                clearMessage();
+                activeInput.disabled = true;
+                document.getElementById('submitBtn').style.display = 'none';
+                
+                isPasswordPassed = true;
+                document.getElementById('captchaBox').style.display = 'flex';
+                feedbackMsg.className = "message success-msg";
+                feedbackMsg.innerText = "Password Verified! Please check the box below.";
+            } else {
+                attemptCount++;
+                feedbackMsg.className = "message error-msg";
+                
+                // Trigger structural modal shake
+                modal.classList.remove('shake');
+                void modal.offsetWidth; // Force CSS reflow
+                modal.classList.add('shake');
+                setTimeout(() => modal.classList.remove('shake'), 400);
+                
+                if (attemptCount >= 5) {
+                    triggerLockout();
+                } else {
+                    feedbackMsg.innerText = `Wrong password! (${5 - attemptCount} tries left)`;
+                }
+            }
+        }
+
+        // Lockout timing handler
+        function triggerLockout() {
+            const overlay = document.getElementById('lockoutOverlay');
+            const countdownSpan = document.getElementById('countdown');
+            let duration = 30 * lockoutMultiplier; 
+            
+            overlay.style.display = 'flex';
+            countdownSpan.innerText = duration;
+
+            const timer = setInterval(() => {
+                duration--;
+                countdownSpan.innerText = duration;
+                
+                if (duration <= 0) {
+                    clearInterval(timer);
+                    overlay.style.display = 'none';
+                    attemptCount = 0; 
+                    lockoutMultiplier++; // Escalates penalty room (30s -> 60s -> 90s)
+                    clearMessage();
+                }
+            }, 1000);
+        }
+
+        // REAL GOOGLE RECAPTCHA CALLBACK HANDLER
+        // Fires automatically when Google verifies the checkbox challenge
+        // Ensure this specific function at the bottom looks exactly like this:
+function onCaptchaSuccess(token) {
+    if (token) {
+        setTimeout(() => {
+            document.getElementById('loginScreen').style.display = 'none';
+            // Cleaned up the class loop to prevent structural bugs
+            document.getElementById('successScreen').style.display = 'block';
+        }, 800);
+    }
+}
+
+
+        function clearMessage() {
+            document.getElementById('msg').innerText = "";
+        }
+    </script>
+</body>
+</html>

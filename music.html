@@ -1,0 +1,1227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Grand Piano MIDI Visualizer</title>
+    <style>
+        body {
+            margin: 0;
+            background-color: #0c0a09;
+            color: #fff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        #clef-display-system {
+            display: flex;
+            flex-direction: column;
+            background: #141110;
+            border-bottom: 2px solid #2a2421;
+            position: relative;
+        }
+
+        .clef-row {
+            height: 130px;
+            display: flex;
+            align-items: center;
+            position: relative;
+            overflow: hidden;
+            border-bottom: 1px solid #221f1d;
+            transition: height 0.2s cubic-bezier(0.25, 1, 0.5, 1);
+        }
+        
+        .clef-row:last-child {
+            border-bottom: none;
+        }
+
+        .clef-anchor {
+            position: absolute;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: 60px;
+            background: #1c1917;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-right: 2px solid #2a2421;
+            z-index: 6;
+            box-shadow: 4px 0 8px rgba(0,0,0,0.4);
+        }
+
+        .clef-img {
+            width: auto;
+            height: 45px;
+            object-fit: contain;
+        }
+
+        .staff-lines {
+            position: absolute;
+            left: 60px;
+            right: 0;
+            height: 40px;
+            top: 45px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            pointer-events: none;
+            opacity: 0.25;
+            transition: opacity 0.2s;
+        }
+        .staff-mode-active .staff-lines {
+            opacity: 0.65;
+        }
+        .staff-line {
+            height: 1px;
+            background-color: #e7e5e4;
+            width: 100%;
+        }
+
+        .hit-line-marker {
+            position: absolute;
+            left: 100px;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background: rgba(245, 158, 11, 0.4);
+            box-shadow: 0 0 8px #f59e0b;
+            z-index: 5;
+            pointer-events: none;
+        }
+
+        .ticker-track {
+            display: flex;
+            position: absolute;
+            left: 100px;
+            white-space: nowrap;
+            height: 100%;
+            width: 100000px;
+            align-items: center;
+            will-change: transform;
+        }
+
+        /* Base Note Styles (Letter Mode) */
+        .ticker-note {
+            position: absolute;
+            width: 32px;
+            height: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 4px;
+            color: #000000 !important;
+            font-weight: 800;
+            font-size: 0.85rem;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.4);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            box-sizing: border-box;
+            opacity: 0.95;
+            z-index: 3;
+        }
+
+        /* Strict Transformation to Traditional Noteheads */
+        .staff-mode-active .ticker-note {
+            width: 14px !important;
+            height: 10px !important;
+            border-radius: 50% !important;
+            font-size: 0px !important; 
+            text-indent: -9999px !important;
+            box-shadow: none !important;
+            border: none !important;
+            transform: rotate(-20deg) !important;
+            opacity: 1 !important;
+        }
+
+        /* Note Stems */
+        .note-stem {
+            position: absolute;
+            width: 2px;
+            height: 28px;
+            z-index: 2;
+            pointer-events: none;
+        }
+
+        /* Hollow Mode Implementations for Half/Whole notes */
+        .staff-mode-active .ticker-note.note-half, 
+        .staff-mode-active .ticker-note.note-whole {
+            background-color: #141110 !important;
+        }
+
+        /* Connecting Horizontal Note Beams */
+        .note-beam-line {
+            position: absolute;
+            height: 4px;
+            z-index: 5;
+            pointer-events: none;
+        }
+        
+        .note-beam-line.double-beam::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 6px;
+            width: 100%;
+            height: 4px;
+            background-color: inherit;
+        }
+
+        /* Tuplet Brackets */
+        .tuplet-bracket {
+            position: absolute;
+            border: 1px solid rgba(231, 229, 228, 0.4);
+            border-bottom: none;
+            height: 5px;
+            text-align: center;
+            font-size: 0.75rem;
+            font-family: monospace;
+            font-weight: bold;
+            color: #f59e0b;
+            z-index: 4;
+        }
+
+        /* Rests */
+        .staff-rest {
+            position: absolute;
+            font-family: serif;
+            font-size: 1.8rem;
+            font-weight: bold;
+            color: #a8a29e;
+            pointer-events: none;
+            transform: translateY(-50%);
+            z-index: 1;
+        }
+
+        .ticker-note.active-pop {
+            transform: scale(1.25) translateZ(0) !important;
+            filter: brightness(1.4) drop-shadow(0 0 8px rgba(255,255,255,0.8));
+            z-index: 10;
+        }
+        .staff-mode-active .ticker-note.active-pop {
+            transform: scale(1.4) rotate(-20deg) !important;
+        }
+
+        #controls {
+            padding: 15px 25px;
+            background: #1c1917;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            z-index: 10;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.6);
+            border-bottom: 1px solid #2e2a24;
+            flex-wrap: wrap;
+        }
+
+        .btn, select {
+            background: #e11d48;
+            color: white;
+            border: none;
+            padding: 8px 14px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: background 0.2s;
+            font-family: inherit;
+        }
+        select {
+            background: #44403c;
+            outline: none;
+        }
+        select:hover { background: #57534e; }
+
+        .btn:hover { background: #be123c; }
+        .btn:disabled { background: #57534e; cursor: not-allowed; }
+        
+        .btn-secondary { background: #4b5563; }
+        .btn-secondary.active {
+            background: #3b82f6;
+            box-shadow: 0 0 10px rgba(59, 130, 246, 0.5);
+        }
+        #btn-sustain.active {
+            background: #10b981;
+            box-shadow: 0 0 10px rgba(16, 185, 129, 0.5);
+        }
+        #btn-tab-mode.active {
+            background: #f59e0b;
+            box-shadow: 0 0 10px rgba(245, 158, 11, 0.5);
+        }
+
+        #file-label {
+            background: #44403c;
+            padding: 8px 14px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 500;
+        }
+        #file-label:hover { background: #57534e; }
+        input[type="file"] { display: none; }
+
+        #status {
+            font-size: 0.95rem;
+            color: #a8a29e;
+            font-style: italic;
+            max-width: 140px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        #progress-container {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.9rem;
+            color: #d6d3d1;
+            font-family: monospace;
+            flex-grow: 1;
+            justify-content: flex-end;
+        }
+
+        #progress-bar-wrapper {
+            width: 180px;
+            height: 12px;
+            background: #44403c;
+            border-radius: 6px;
+            overflow: hidden;
+            position: relative;
+            cursor: pointer;
+        }
+
+        #progress-bar-fill {
+            height: 100%;
+            width: 0%;
+            background: #f59e0b;
+            pointer-events: none;
+        }
+
+        #visualizer-container {
+            flex: 1;
+            position: relative;
+            width: 100%;
+            background: #0c0a09;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+    <script src="https://unpkg.com/tone"></script>
+    <script src="https://unpkg.com/@tonejs/midi"></script>
+</head>
+<body>
+
+    <div id="clef-display-system">
+        <div class="hit-line-marker"></div>
+        
+        <div class="clef-row" id="treble-row">
+            <div class="clef-anchor">
+                <img src="images/treble_clef.png" alt="Treble" class="clef-img">
+            </div>
+            <div class="staff-lines">
+                <div class="staff-line"></div>
+                <div class="staff-line"></div>
+                <div class="staff-line"></div>
+                <div class="staff-line"></div>
+                <div class="staff-line"></div>
+            </div>
+            <div class="ticker-track" id="treble-track"></div>
+        </div>
+        
+        <div class="clef-row" id="bass-row" style="display: none;">
+            <div class="clef-anchor">
+                <img src="images/bass_clef.png" alt="Bass" class="clef-img">
+            </div>
+            <div class="staff-lines">
+                <div class="staff-line"></div>
+                <div class="staff-line"></div>
+                <div class="staff-line"></div>
+                <div class="staff-line"></div>
+                <div class="staff-line"></div>
+            </div>
+            <div class="ticker-track" id="bass-track"></div>
+        </div>
+    </div>
+
+    <div id="controls">
+        <label id="file-label" for="midi-file">Choose MIDI File</label>
+        <input type="file" id="midi-file" accept=".mid,.midi">
+        
+        <button class="btn" id="btn-play" disabled>Play</button>
+        <button class="btn" id="btn-restart" disabled>Restart</button>
+        <button class="btn btn-secondary" id="btn-sustain">Sustain Off</button>
+        <button class="btn btn-secondary" id="btn-mode">Mode: Letters</button>
+        <button class="btn btn-secondary" id="btn-perf">Perf Mode: OFF</button>
+        <button class="btn btn-secondary active" id="btn-tab-mode">Tab Behavior: Stop Audio</button>
+        
+        <select id="color-mode-select">
+            <option value="pitch">Colors: Rainbow Pitch</option>
+            <option value="hand">Colors: Left/Right Hands</option>
+            <option value="clef">Colors: Clef Track Rows</option>
+        </select>
+
+        <select id="instrument-select">
+            <option value="piano">Instrument: Grand Piano</option>
+            <option value="organ">Instrument: Pipe Organ</option>
+            <option value="flute">Instrument: Flute</option>
+            <option value="violin">Instrument: Violin</option>
+            <option value="trumpet">Instrument: Trumpet</option>
+            <option value="clarinet">Instrument: Clarinet</option>
+            <option value="saxophone">Instrument: Saxophone</option>
+            <option value="drums">Instrument: Drums System</option>
+        </select>
+
+        <select id="particle-style-select">
+            <option value="aurora-beam">Particles: Aurora Beam 🌌</option>
+            <option value="aurora-flares">Particles: Aurora Flares 🔥</option>
+            <option value="confetti" selected>Particles: Confetti</option>
+            <option value="sparkle">Particles: Sparkles</option>
+            <option value="beams">Particles: Beams</option>
+        </select>
+        
+        <span id="status">Ready.</span>
+
+        <div id="progress-container">
+            <span id="time-current">0:00</span>
+            <div id="progress-bar-wrapper">
+                <div id="progress-bar-fill"></div>
+            </div>
+            <span id="time-left">-0:00</span>
+        </div>
+    </div>
+
+    <div id="visualizer-container">
+        <canvas id="canvas"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const fileInput = document.getElementById('midi-file');
+        const playBtn = document.getElementById('btn-play');
+        const restartBtn = document.getElementById('btn-restart');
+        const sustainBtn = document.getElementById('btn-sustain');
+        const perfBtn = document.getElementById('btn-perf');
+        const modeBtn = document.getElementById('btn-mode');
+        const tabModeBtn = document.getElementById('btn-tab-mode');
+        const colorSelect = document.getElementById('color-mode-select');
+        const instrumentSelect = document.getElementById('instrument-select');
+        const particleSelect = document.getElementById('particle-style-select');
+        const statusText = document.getElementById('status');
+        const timeCurrentText = document.getElementById('time-current');
+        const timeLeftText = document.getElementById('time-left');
+        const progressBarFill = document.getElementById('progress-bar-fill');
+        const progressBarWrapper = document.getElementById('progress-bar-wrapper');
+        
+        const trebleRow = document.getElementById('treble-row');
+        const bassRow = document.getElementById('bass-row');
+        const trebleTrack = document.getElementById('treble-track');
+        const bassTrack = document.getElementById('bass-track');
+        const clefSystem = document.getElementById('clef-display-system');
+
+        const START_NOTE = 21; 
+        const END_NOTE = 108;  
+        const TOTAL_NOTES = END_NOTE - START_NOTE + 1;
+        const PIANO_HEIGHT = 120;
+        const BASE_SPEED = 200; 
+        const INTRO_DELAY = 3.0; 
+
+        let midiData = null;
+        let animationFrameId = null;
+        let startTime = 0;
+        let pausedTimeOffset = -INTRO_DELAY; 
+        let isPlaying = false;
+        let isSustainActive = false;
+        let isPerfModeActive = false; 
+        let isStaffMode = false; 
+        let shouldStopOnHide = true; 
+        let totalDuration = 0;
+        let particles = [];
+        let noteElementsMap = new Map();
+        let visibleNotesList = [];
+
+        let targetTrebleHeight = 130;
+        let targetBassHeight = 130;
+
+        const noteColors = [
+            '#ef4444', '#f97316', '#f59e0b', '#eab308', 
+            '#84cc16', '#10b981', '#06b6d4', '#3b82f6', 
+            '#6366f1', '#8b5cf6', '#d946ef', '#ec4899'
+        ];
+
+        function getNoteColor(note) {
+            const mode = colorSelect.value;
+            if (mode === 'hand') {
+                return note.isBassTrack ? '#2563eb' : '#db2777'; 
+            } else if (mode === 'clef') {
+                return note.isBassTrack ? '#9333ea' : '#059669'; 
+            }
+            return noteColors[note.midi % 12];
+        }
+
+        function getCurrentSpeed() {
+            return isStaffMode ? BASE_SPEED * 2.25 : BASE_SPEED;
+        }
+
+        function formatTime(seconds) {
+            if (seconds < 0) seconds = 0;
+            const mins = Math.floor(seconds / 60);
+            const secs = Math.floor(seconds % 60);
+            return `${mins}:${secs.toString().padStart(2, '0')}`;
+        }
+
+        function getStaffPitchOffset(midiNumber, isBassClef) {
+            if (!isBassClef) {
+                const stepFromE4 = getDiatonicSteps(midiNumber, 64);
+                return 65 - (stepFromE4 * 5); 
+            } else {
+                const stepFromG3 = getDiatonicSteps(midiNumber, 55);
+                return 65 - (stepFromG3 * 5);
+            }
+        }
+
+        function getDiatonicSteps(note, referenceNote) {
+            const diatonicMap = [0, 0.5, 1, 1.5, 2, 3, 3.5, 4, 4.5, 5, 5.5, 6];
+            const noteOctave = Math.floor(note / 12);
+            const noteIndex = note % 12;
+            const refOctave = Math.floor(referenceNote / 12);
+            const refIndex = referenceNote % 12;
+            return Math.round((noteOctave * 7 + diatonicMap[noteIndex]) - (refOctave * 7 + diatonicMap[refIndex]));
+        }
+
+        // Setup background worker thread to bypass browser tab throttling
+        const workerCode = `
+            let timer = null;
+            self.onmessage = function(e) {
+                if (e.data === 'start') {
+                    if (!timer) timer = setInterval(() => self.postMessage('tick'), 20);
+                } else if (e.data === 'stop') {
+                    if (timer) { clearInterval(timer); timer = null; }
+                }
+            };
+        `;
+        const blob = new Blob([workerCode], { type: 'application/javascript' });
+        const bgWorker = new Worker(URL.createObjectURL(blob));
+
+        bgWorker.onmessage = function() {
+            if (isPlaying && document.hidden && !shouldStopOnHide) {
+                const elapsedTime = ((performance.now() - startTime) / 1000) - INTRO_DELAY;
+                if (elapsedTime > totalDuration + 1) {
+                    stopPlayback();
+                    return;
+                }
+                processAudioAndProgress(elapsedTime);
+            }
+        };
+
+        // Advanced Multi-Instrument Synth Engines
+        let activeAudioEngine = null;
+        let drumNoisePool = [];
+        let drumNoiseIndex = 0;
+
+        function createInstrument() {
+            if (activeAudioEngine) {
+                activeAudioEngine.releaseAll();
+                activeAudioEngine.dispose();
+            }
+            drumNoisePool.forEach(d => d.dispose());
+            drumNoisePool = [];
+
+            const inst = instrumentSelect.value;
+            const releaseTime = isSustainActive ? 2.5 : 0.4;
+
+            if (inst === 'piano') {
+                activeAudioEngine = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "triangle" },
+                    envelope: { attack: 0.005, decay: 1.2, sustain: 0.1, release: releaseTime }
+                }).toDestination();
+                activeAudioEngine.volume.value = -4;
+            } else if (inst === 'organ') {
+                activeAudioEngine = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "sine8" },
+                    envelope: { attack: 0.06, decay: 0.1, sustain: 0.8, release: 0.2 }
+                }).toDestination();
+                activeAudioEngine.volume.value = -8;
+            } else if (inst === 'flute') {
+                activeAudioEngine = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "sine" },
+                    envelope: { attack: 0.08, decay: 0.2, sustain: 0.6, release: 0.15 }
+                }).toDestination();
+                activeAudioEngine.volume.value = -3;
+            } else if (inst === 'violin') {
+                activeAudioEngine = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "sawtooth" },
+                    envelope: { attack: 0.15, decay: 0.3, sustain: 0.7, release: 0.25 }
+                }).toDestination();
+                activeAudioEngine.volume.value = -12;
+            } else if (inst === 'trumpet') {
+                activeAudioEngine = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "sawtooth" },
+                    envelope: { attack: 0.04, decay: 0.1, sustain: 0.8, release: 0.1 }
+                }).toDestination();
+                activeAudioEngine.volume.value = -10;
+            } else if (inst === 'clarinet') {
+                activeAudioEngine = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "square" },
+                    envelope: { attack: 0.03, decay: 0.1, sustain: 0.5, release: 0.1 }
+                }).toDestination();
+                activeAudioEngine.volume.value = -10;
+            } else if (inst === 'saxophone') {
+                activeAudioEngine = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "sawtooth" },
+                    envelope: { attack: 0.05, decay: 0.15, sustain: 0.75, release: 0.15 }
+                }).toDestination();
+                activeAudioEngine.volume.value = -10;
+            } else if (inst === 'drums') {
+                activeAudioEngine = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "sine" },
+                    envelope: { attack: 0.001, decay: 0.15, sustain: 0, release: 0.1 }
+                }).toDestination();
+                activeAudioEngine.volume.value = 0;
+
+                // Create a robust voice pool of noise synths to completely eliminate clipping/crashing
+                for (let i = 0; i < 8; i++) {
+                    drumNoisePool.push(new Tone.NoiseSynth({
+                        noise: { type: "white" },
+                        envelope: { attack: 0.001, decay: 0.05, sustain: 0, release: 0.02 }
+                    }).toDestination());
+                }
+            }
+        }
+
+        createInstrument();
+        instrumentSelect.addEventListener('change', createInstrument);
+
+        sustainBtn.addEventListener('click', () => {
+            isSustainActive = !isSustainActive;
+            if (isSustainActive) {
+                sustainBtn.textContent = "Sustain On";
+                sustainBtn.classList.add('active');
+            } else {
+                sustainBtn.textContent = "Sustain Off";
+                sustainBtn.classList.remove('active');
+            }
+            createInstrument();
+        });
+
+        perfBtn.addEventListener('click', () => {
+            isPerfModeActive = !isPerfModeActive;
+            if (isPerfModeActive) {
+                perfBtn.textContent = "Perf Mode: ON";
+                perfBtn.classList.add('active');
+                trebleRow.style.height = '130px';
+                if(bassRow.style.display === "flex") bassRow.style.height = '130px';
+            } else {
+                perfBtn.textContent = "Perf Mode: OFF";
+                perfBtn.classList.remove('active');
+                trebleRow.style.height = `${targetTrebleHeight}px`;
+                if(bassRow.style.display === "flex") bassRow.style.height = `${targetBassHeight}px`;
+            }
+        });
+
+        modeBtn.addEventListener('click', () => {
+            isStaffMode = !isStaffMode;
+            if (isStaffMode) {
+                modeBtn.textContent = "Mode: Staff";
+                clefSystem.classList.add('staff-mode-active');
+            } else {
+                modeBtn.textContent = "Mode: Letters";
+                clefSystem.classList.remove('staff-mode-active');
+            }
+            if (midiData) setupScrollingTicker();
+        });
+
+        tabModeBtn.addEventListener('click', () => {
+            shouldStopOnHide = !shouldStopOnHide;
+            if (shouldStopOnHide) {
+                tabModeBtn.textContent = "Tab Behavior: Stop Audio";
+                tabModeBtn.classList.add('active');
+            } else {
+                tabModeBtn.textContent = "Tab Behavior: Keep Audio";
+                tabModeBtn.classList.remove('active');
+            }
+        });
+
+        colorSelect.addEventListener('change', () => {
+            if (midiData) setupScrollingTicker();
+        });
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden && isPlaying && shouldStopOnHide) {
+                pausePlayback();
+            }
+        });
+
+        progressBarWrapper.addEventListener('click', (e) => {
+            if (!midiData) return;
+            const rect = progressBarWrapper.getBoundingClientRect();
+            const clickRatio = (e.clientX - rect.left) / rect.width;
+            const targetTime = clickRatio * totalDuration;
+            
+            if (activeAudioEngine) activeAudioEngine.releaseAll();
+            if (window.trackedAudioNotes) window.trackedAudioNotes.clear();
+            
+            pausedTimeOffset = targetTime - INTRO_DELAY;
+            if (isPlaying) {
+                startTime = performance.now() - ((pausedTimeOffset + INTRO_DELAY) * 1000);
+            } else {
+                draw(pausedTimeOffset);
+            }
+        });
+
+        function resizeCanvas() {
+            canvas.width = canvas.clientWidth;
+            canvas.height = canvas.clientHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        function isBlackKey(noteNumber) {
+            return [1, 3, 6, 8, 10].includes(noteNumber % 12);
+        }
+
+        class Particle {
+            constructor(x, y, color, style) {
+                this.x = x;
+                this.y = y;
+                this.style = style;
+                this.color = color;
+                this.alpha = 1;
+                this.decay = Math.random() * 0.03 + 0.015;
+
+                if (style === 'aurora-beam') {
+                    this.vx = 0;
+                    this.vy = -Math.random() * 2 - 1;
+                    this.w = Math.random() * 15 + 5;
+                    this.decay = 0.015;
+                } else if (style === 'aurora-flares') {
+                    this.vx = (Math.random() - 0.5) * 1.5;
+                    this.vy = -Math.random() * 3 - 2;
+                    this.w = Math.random() * 30 + 20;
+                    this.waveSpeed = Math.random() * 0.1 + 0.05;
+                    this.waveOffset = Math.random() * Math.PI * 2;
+                    this.decay = 0.01;
+                } else if (style === 'sparkle') {
+                    this.vx = (Math.random() - 0.5) * 6;
+                    this.vy = -Math.random() * 4 - 1;
+                } else if (style === 'beams') {
+                    this.vx = (Math.random() - 0.5) * 1.5;
+                    this.vy = -Math.random() * 8 - 4;
+                    this.width = Math.random() * 2 + 1;
+                    this.length = Math.random() * 20 + 10;
+                } else {
+                    this.vx = (Math.random() - 0.5) * 4;
+                    this.vy = -Math.random() * 5 - 2;
+                    this.radius = Math.random() * 3 + 1.5;
+                }
+            }
+            update() {
+                if (this.style === 'aurora-flares') {
+                    this.waveOffset += this.waveSpeed;
+                    this.x += Math.sin(this.waveOffset) * 0.4;
+                }
+                this.x += this.vx;
+                this.y += this.vy;
+                this.alpha -= this.decay;
+            }
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                
+                if (this.style === 'aurora-beam') {
+                    let grad = ctx.createLinearGradient(this.x - this.w, 0, this.x + this.w, 0);
+                    grad.addColorStop(0, 'transparent');
+                    grad.addColorStop(0.5, this.color);
+                    grad.addColorStop(1, 'transparent');
+                    ctx.fillStyle = grad;
+                    ctx.fillRect(this.x - this.w, 0, this.w * 2, this.y);
+                } else if (this.style === 'aurora-flares') {
+                    let radGrad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.w);
+                    radGrad.addColorStop(0, this.color);
+                    radGrad.addColorStop(0.3, this.color);
+                    radGrad.addColorStop(1, 'transparent');
+                    ctx.fillStyle = radGrad;
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.w, 0, Math.PI * 2);
+                    ctx.fill();
+                } else if (this.style === 'sparkle') {
+                    ctx.fillStyle = this.color;
+                    ctx.strokeStyle = this.color;
+                    ctx.lineWidth = 1.5;
+                    ctx.beginPath();
+                    ctx.moveTo(this.x - 5, this.y); ctx.lineTo(this.x + 5, this.y);
+                    ctx.moveTo(this.x, this.y - 5); ctx.lineTo(this.x, this.y + 5);
+                    ctx.stroke();
+                } else if (this.style === 'beams') {
+                    ctx.fillStyle = this.color;
+                    ctx.fillRect(this.x, this.y, this.width, this.length);
+                } else {
+                    ctx.fillStyle = this.color;
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
+        }
+
+        function setupScrollingTicker() {
+            trebleTrack.innerHTML = '';
+            bassTrack.innerHTML = '';
+            bassRow.style.display = "none";
+            trebleRow.style.height = "130px";
+            noteElementsMap.clear();
+            visibleNotesList = [];
+            targetTrebleHeight = 130;
+            targetBassHeight = 130;
+
+            if (!midiData) return;
+
+            let hasBassNotes = false;
+            const timeBucketsTreble = {};
+            const timeBucketsBass = {};
+            const timelineEvents = { treble: [], bass: [] };
+            totalDuration = 0;
+            const scrollSpeed = getCurrentSpeed();
+
+            midiData.tracks.forEach((track, trackIdx) => {
+                const name = track.name.toLowerCase();
+                const isBassTrack = name.includes('bass') || name.includes('left') || name.includes('lh') || (midiData.tracks.length > 1 && trackIdx === 1);
+
+                track.notes.forEach(note => {
+                    note.isBassTrack = isBassTrack; 
+                    if (note.time + note.duration > totalDuration) {
+                        totalDuration = note.time + note.duration;
+                    }
+                    if (note.midi >= START_NOTE && note.midi <= END_NOTE) {
+                        if (isBassTrack) hasBassNotes = true;
+
+                        const timeKey = note.time.toFixed(3);
+                        const bucket = isBassTrack ? timeBucketsBass : timeBucketsTreble;
+                        const eventList = isBassTrack ? timelineEvents.bass : timelineEvents.treble;
+
+                        if (!bucket[timeKey]) bucket[timeKey] = [];
+                        bucket[timeKey].push(note);
+                        visibleNotesList.push(note);
+                        eventList.push({ type: 'note', time: note.time, duration: note.duration });
+                    }
+                });
+            });
+
+            if (hasBassNotes) {
+                bassRow.style.display = "flex";
+                bassRow.style.height = "130px";
+            }
+
+            function populateTrack(buckets, trackElement, isBassClef, events) {
+                let maxOverallHeight = 130;
+                const MaxStackLimit = 4;
+
+                events.sort((a, b) => a.time - b.time);
+                let currentTimelinePointer = 0;
+                events.forEach(ev => {
+                    if (isStaffMode && ev.time > currentTimelinePointer + 0.3) {
+                        const restDiv = document.createElement('div');
+                        restDiv.className = 'staff-rest';
+                        restDiv.style.left = `${(currentTimelinePointer + INTRO_DELAY) * scrollSpeed}px`;
+                        restDiv.style.top = `65px`;
+                        restDiv.innerHTML = (ev.time - currentTimelinePointer >= 1.0) ? '𝄾' : '𝄿';
+                        trackElement.appendChild(restDiv);
+                    }
+                    currentTimelinePointer = Math.max(currentTimelinePointer, ev.time + ev.duration);
+                });
+
+                const sortedTimes = Object.keys(buckets).sort((a, b) => a - b);
+                
+                sortedTimes.forEach((timeKey, bucketIdx) => {
+                    const notes = buckets[timeKey];
+                    const noteCount = notes.length;
+                    const stepSize = noteCount > MaxStackLimit ? Math.max(4, 20 - (noteCount * 1.2)) : 24;
+
+                    let isTriplet = false;
+                    if (bucketIdx > 0 && bucketIdx < sortedTimes.length - 1) {
+                        const prevT = parseFloat(sortedTimes[bucketIdx - 1]);
+                        const curT = parseFloat(timeKey);
+                        const nextT = parseFloat(sortedTimes[bucketIdx + 1]);
+                        if (Math.abs((curT - prevT) - (nextT - curT)) < 0.02 && Math.abs((curT - prevT) - 0.33) < 0.08) {
+                            isTriplet = true;
+                        }
+                    }
+
+                    let notesToBeamed = [];
+                    let containsSixteenths = false;
+
+                    notes.forEach((note, index) => {
+                        const noteColor = getNoteColor(note);
+                        const noteBadge = document.createElement('div');
+                        noteBadge.className = 'ticker-note';
+                        
+                        noteBadge.style.backgroundColor = noteColor;
+                        noteBadge.style.borderColor = noteColor;
+                        noteBadge.innerText = note.name;
+                        
+                        const calculatedLeft = (note.time + INTRO_DELAY) * scrollSpeed;
+                        noteBadge.style.left = `${calculatedLeft}px`;
+                        
+                        if (isStaffMode) {
+                            const staffTop = getStaffPitchOffset(note.midi, isBassClef);
+                            noteBadge.style.top = `${staffTop}px`;
+                            
+                            let hasStem = true;
+                            if (note.duration >= 1.5) {
+                                noteBadge.classList.add('note-whole');
+                                noteBadge.style.boxShadow = `inset 0 0 0 2px ${noteColor}`;
+                                hasStem = false;
+                            } else if (note.duration >= 0.75) {
+                                noteBadge.classList.add('note-half');
+                                noteBadge.style.boxShadow = `inset 0 0 0 2px ${noteColor}`;
+                            } else if (note.duration >= 0.38) {
+                                noteBadge.classList.add('note-quarter');
+                            } else if (note.duration >= 0.19) {
+                                noteBadge.classList.add('note-eighth');
+                                notesToBeamed.push({ left: calculatedLeft, top: staffTop });
+                            } else {
+                                noteBadge.classList.add('note-sixteenth');
+                                notesToBeamed.push({ left: calculatedLeft, top: staffTop });
+                                containsSixteenths = true;
+                            }
+
+                            if (hasStem) {
+                                const stem = document.createElement('div');
+                                stem.className = 'note-stem';
+                                stem.style.backgroundColor = noteColor;
+                                stem.style.left = `${calculatedLeft + 12}px`;
+                                stem.style.top = `${staffTop - 24}px`;
+                                trackElement.appendChild(stem);
+                            }
+
+                            if (isTriplet && index === 0) {
+                                const tripletMarker = document.createElement('div');
+                                tripletMarker.className = 'tuplet-bracket';
+                                tripletMarker.style.left = `${calculatedLeft}px`;
+                                tripletMarker.style.width = `${scrollSpeed * 0.45}px`;
+                                tripletMarker.style.top = `12px`;
+                                tripletMarker.innerText = '3';
+                                trackElement.appendChild(tripletMarker);
+                            }
+                        } else {
+                            const verticalOffset = 24 + (index * stepSize); 
+                            noteBadge.style.top = `${verticalOffset}px`;
+                            const boundaryHeight = verticalOffset + 32;
+                            if (boundaryHeight > maxOverallHeight && index < MaxStackLimit) {
+                                maxOverallHeight = boundaryHeight;
+                            }
+                        }
+
+                        trackElement.appendChild(noteBadge);
+                        noteElementsMap.set(note, noteBadge);
+                    });
+
+                    if (isStaffMode && notesToBeamed.length > 1) {
+                        notesToBeamed.sort((a,b) => a.left - b.left);
+                        const beam = document.createElement('div');
+                        beam.className = containsSixteenths ? 'note-beam-line double-beam' : 'note-beam-line';
+                        beam.style.backgroundColor = getNoteColor(notes[0]);
+                        beam.style.left = `${notesToBeamed[0].left + 12}px`; 
+                        beam.style.top = `${notesToBeamed[0].top - 24}px`;
+                        beam.style.width = `${(notesToBeamed[notesToBeamed.length - 1].left - notesToBeamed[0].left) + 2}px`;
+                        trackElement.appendChild(beam);
+                    }
+                });
+
+                if (!isStaffMode) {
+                    if (isBassClef) {
+                        targetBassHeight = maxOverallHeight;
+                        if (!isPerfModeActive) bassRow.style.height = `${targetBassHeight}px`;
+                    } else {
+                        targetTrebleHeight = maxOverallHeight;
+                        if (!isPerfModeActive) trebleRow.style.height = `${targetTrebleHeight}px`;
+                    }
+                } else {
+                    targetTrebleHeight = 130;
+                    targetBassHeight = 130;
+                    trebleRow.style.height = '130px';
+                    if (hasBassNotes) bassRow.style.height = '130px';
+                }
+            }
+
+            populateTrack(timeBucketsTreble, trebleTrack, false, timelineEvents.treble);
+            if (hasBassNotes) {
+                populateTrack(timeBucketsBass, bassTrack, true, timelineEvents.bass);
+            }
+
+            timeCurrentText.textContent = formatTime(0);
+            timeLeftText.textContent = `-${formatTime(totalDuration)}`;
+            progressBarFill.style.width = "0%";
+        }
+
+        fileInput.addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            statusText.textContent = "Loading file tracks...";
+            stopPlayback();
+            pausedTimeOffset = -INTRO_DELAY;
+
+            const reader = new FileReader();
+            reader.onload = async (event) => {
+                try {
+                    midiData = new Midi(event.target.result);
+                    statusText.textContent = file.name;
+                    setupScrollingTicker();
+                    playBtn.disabled = false;
+                    restartBtn.disabled = false;
+                    playBtn.textContent = "Play";
+                } catch (err) {
+                    statusText.textContent = "Error parsing file.";
+                    console.error(err);
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        });
+
+        playBtn.addEventListener('click', async () => {
+            if (Tone.context.state !== 'running') await Tone.start();
+            if (isPlaying) pausePlayback(); else startPlayback();
+        });
+
+        restartBtn.addEventListener('click', () => {
+            stopPlayback();
+            pausedTimeOffset = -INTRO_DELAY;
+            startPlayback();
+        });
+
+        function startPlayback() {
+            if (isPlaying) return;
+            isPlaying = true;
+            playBtn.textContent = "Pause";
+            startTime = performance.now() - ((pausedTimeOffset + INTRO_DELAY) * 1000);
+            bgWorker.postMessage('start');
+            animate();
+        }
+
+        function pausePlayback() {
+            if (!isPlaying) return;
+            isPlaying = false;
+            playBtn.textContent = "Play";
+            pausedTimeOffset = ((performance.now() - startTime) / 1000) - INTRO_DELAY;
+            bgWorker.postMessage('stop');
+            cancelAnimationFrame(animationFrameId);
+            if (activeAudioEngine) activeAudioEngine.releaseAll();
+        }
+
+        function stopPlayback() {
+            isPlaying = false;
+            playBtn.textContent = "Play";
+            bgWorker.postMessage('stop');
+            cancelAnimationFrame(animationFrameId);
+            if (activeAudioEngine) activeAudioEngine.releaseAll();
+            particles = [];
+            trebleTrack.style.transform = `translateX(0px)`;
+            bassTrack.style.transform = `translateX(0px)`;
+            timeCurrentText.textContent = formatTime(0);
+            timeLeftText.textContent = `-${formatTime(totalDuration)}`;
+            progressBarFill.style.width = "0%";
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            draw(-INTRO_DELAY);
+        }
+
+        function animate() {
+            if (!isPlaying) return;
+            const elapsedTime = ((performance.now() - startTime) / 1000) - INTRO_DELAY;
+            if (elapsedTime > totalDuration + 1) {
+                stopPlayback();
+                return;
+            }
+            
+            // If the tab is visible, handle both drawing and audio execution normally
+            if (!document.hidden) {
+                processAudioAndProgress(elapsedTime);
+                renderVisuals(elapsedTime);
+            }
+            
+            animationFrameId = requestAnimationFrame(animate);
+        }
+
+        function triggerCustomSound(noteName, midiNum) {
+            if (!activeAudioEngine) return;
+            
+            if (instrumentSelect.value === 'drums') {
+                if (midiNum < 40) {
+                    activeAudioEngine.triggerAttackRelease("C1", "8n", Tone.now());
+                } else if (midiNum >= 40 && midiNum < 60) {
+                    if (drumNoisePool.length > 0) {
+                        try { 
+                            drumNoisePool[drumNoiseIndex].triggerAttackRelease("16n", Tone.now()); 
+                            drumNoiseIndex = (drumNoiseIndex + 1) % drumNoisePool.length;
+                        } catch(e){}
+                    }
+                    activeAudioEngine.triggerAttackRelease("G2", "16n", Tone.now());
+                } else {
+                    if (drumNoisePool.length > 0) {
+                        try { 
+                            drumNoisePool[drumNoiseIndex].triggerAttackRelease("32n", Tone.now()); 
+                            drumNoiseIndex = (drumNoiseIndex + 1) % drumNoisePool.length;
+                        } catch(e){}
+                    }
+                }
+            } else {
+                activeAudioEngine.triggerAttack(noteName, Tone.now());
+            }
+        }
+
+        function releaseCustomSound(noteName) {
+            if (activeAudioEngine && instrumentSelect.value !== 'drums') {
+                activeAudioEngine.triggerRelease(noteName, Tone.now());
+            }
+        }
+
+        // Dedicated background-safe audio step and progress text tracker
+        function processAudioAndProgress(elapsedTime) {
+            if (elapsedTime >= 0) {
+                timeCurrentText.textContent = formatTime(elapsedTime);
+                timeLeftText.textContent = `-${formatTime(totalDuration - elapsedTime)}`;
+                progressBarFill.style.width = `${Math.min(100, (elapsedTime / totalDuration) * 100)}%`;
+            }
+
+            const trackedAudioNotes = window.trackedAudioNotes || new Map();
+            window.trackedAudioNotes = trackedAudioNotes;
+
+            for (let i = 0; i < visibleNotesList.length; i++) {
+                const note = visibleNotesList[i];
+                if (note.time > elapsedTime + 6 || note.time + note.duration < elapsedTime - 2) continue;
+
+                const badge = noteElementsMap.get(note);
+
+                if (elapsedTime >= note.time && elapsedTime <= note.time + note.duration) {
+                    if (badge && !badge.classList.contains('active-pop') && !document.hidden) {
+                        badge.classList.add('active-pop');
+                    }
+                    if (!trackedAudioNotes.has(note)) {
+                        triggerCustomSound(note.name, note.midi);
+                        trackedAudioNotes.set(note, true);
+                    }
+                } else {
+                    if (badge && badge.classList.contains('active-pop') && !document.hidden) {
+                        badge.classList.remove('active-pop');
+                    }
+                    if (trackedAudioNotes.has(note) && elapsedTime > note.time + note.duration) {
+                        releaseCustomSound(note.name);
+                        trackedAudioNotes.delete(note);
+                    }
+                }
+            }
+
+            trackedAudioNotes.forEach((val, note) => {
+                if (elapsedTime < note.time || elapsedTime > note.time + note.duration + 0.5) {
+                    releaseCustomSound(note.name);
+                    trackedAudioNotes.delete(note);
+                }
+            });
+        }
+
+        // Dedicated renderer for visual layers
+        function renderVisuals(elapsedTime) {
+            ctx.fillStyle = '#0c0a09';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const keyWidth = canvas.width / TOTAL_NOTES;
+            const fallAreaHeight = canvas.height - PIANO_HEIGHT;
+            const scrollSpeed = getCurrentSpeed();
+
+            const trackTranslation = -(elapsedTime + INTRO_DELAY) * scrollSpeed;
+            trebleTrack.style.transform = `translateX(${trackTranslation}px)`;
+            bassTrack.style.transform = `translateX(${trackTranslation}px)`;
+
+            ctx.strokeStyle = '#1c1917';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let i = 1; i < TOTAL_NOTES; i++) {
+                ctx.moveTo(i * keyWidth, 0);
+                ctx.lineTo(i * keyWidth, fallAreaHeight);
+            }
+            ctx.stroke();
+
+            const activeNotes = new Map();
+
+            for (let i = 0; i < visibleNotesList.length; i++) {
+                const note = visibleNotesList[i];
+                if (note.time > elapsedTime + 6 || note.time + note.duration < elapsedTime - 2) continue;
+
+                const noteIndex = note.midi - START_NOTE;
+                const x = noteIndex * keyWidth;
+                const baseColor = getNoteColor(note);
+
+                if (elapsedTime >= note.time && elapsedTime <= note.time + note.duration) {
+                    activeNotes.set(note.midi, baseColor);
+                    
+                    const style = particleSelect.value;
+                    let particleThreshold = isPerfModeActive ? 0.05 : 0.3;
+                    let maxParticles = isPerfModeActive ? 40 : 150;
+                    
+                    if (style === 'aurora-beam') {
+                        particleThreshold = isPerfModeActive ? 0.01 : 0.05;
+                        maxParticles = isPerfModeActive ? 15 : 45;
+                    } else if (style === 'aurora-flares') {
+                        particleThreshold = isPerfModeActive ? 0.02 : 0.08;
+                        maxParticles = isPerfModeActive ? 20 : 60;
+                    }
+
+                    if (particles.length < maxParticles && Math.random() < particleThreshold) { 
+                        particles.push(new Particle(x + keyWidth / 2, fallAreaHeight, baseColor, style));
+                    }
+                }
+
+                const noteTop = fallAreaHeight - ((note.time + note.duration - elapsedTime) * scrollSpeed);
+                const noteBottom = fallAreaHeight - ((note.time - elapsedTime) * scrollSpeed);
+                if (noteBottom > 0 && noteTop < fallAreaHeight) {
+                    const dynamicTop = Math.max(0, noteTop);
+                    const dynamicBottom = Math.min(fallAreaHeight, noteBottom);
+                    
+                    ctx.fillStyle = baseColor;
+                    ctx.beginPath();
+                    const rectH = dynamicBottom - dynamicTop;
+                    const radius = Math.min(4, keyWidth / 2, rectH / 2);
+                    ctx.roundRect(x + 1, dynamicTop, keyWidth - 2, rectH, radius);
+                    ctx.fill();
+                }
+            }
+
+            particles = particles.filter(p => p.alpha > 0);
+            for (let i = 0; i < particles.length; i++) {
+                particles[i].update();
+                particles[i].draw();
+            }
+
+            for (let i = 0; i < TOTAL_NOTES; i++) {
+                const currentNote = START_NOTE + i;
+                const x = i * keyWidth;
+                const isHit = activeNotes.has(currentNote);
+
+                if (isBlackKey(currentNote)) {
+                    ctx.fillStyle = isHit ? activeNotes.get(currentNote) : '#1c1917';
+                    ctx.fillRect(x, fallAreaHeight, keyWidth, PIANO_HEIGHT);
+                    ctx.strokeStyle = '#292524';
+                    ctx.strokeRect(x, fallAreaHeight, keyWidth, PIANO_HEIGHT);
+                } else {
+                    ctx.fillStyle = isHit ? activeNotes.get(currentNote) : '#f5f5f4';
+                    ctx.fillRect(x, fallAreaHeight, keyWidth, PIANO_HEIGHT);
+                    ctx.strokeStyle = '#e7e5e4';
+                    ctx.strokeRect(x, fallAreaHeight, keyWidth, PIANO_HEIGHT);
+                }
+            }
+        }
+
+        // Safe fallback draw method when stopped/seeking
+        function draw(elapsedTime) {
+            processAudioAndProgress(elapsedTime);
+            renderVisuals(elapsedTime);
+        }
+    </script>
+</body>
+</html>
